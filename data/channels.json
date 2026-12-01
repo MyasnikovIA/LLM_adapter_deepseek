@@ -1,0 +1,8 @@
+{
+  "channels": [
+    "LAN",
+    "MOBILE_IVAN",
+    "MOBYLE_LUDA"
+  ],
+  "_comment": "Список каналов для аккаунтов. Можно расширять."
+}

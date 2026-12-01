@@ -1,0 +1,1 @@
+cd "C:\JavaProject\LLM_adapter_deepseek\out\artifacts\LLM_adapter_deepseek_jar\" && java -jar "LLM_adapter_deepseek.jar"
