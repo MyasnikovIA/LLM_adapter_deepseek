@@ -1,14 +1,15 @@
-// popup.js — мини-панель расширения
+// popup.js — мини-панель расширения (v1.1)
 'use strict';
 
-const $status     = document.getElementById('status');
-const $statusDot  = $status.querySelector('.dot');
-const $statusText = $status.querySelector('.status-text');
-const $preview    = document.getElementById('preview');
-const $btnSay     = document.getElementById('btn-say');
-const $btnStop    = document.getElementById('btn-stop');
-const $btnOptions = document.getElementById('btn-options');
-const $linkHelp   = document.getElementById('link-help');
+const $status       = document.getElementById('status');
+const $statusDot    = $status.querySelector('.dot');
+const $statusText   = $status.querySelector('.status-text');
+const $preview      = document.getElementById('preview');
+const $btnSayServer = document.getElementById('btn-say-server');
+const $btnSayBrowser= document.getElementById('btn-say-browser');
+const $btnStop      = document.getElementById('btn-stop');
+const $btnOptions   = document.getElementById('btn-options');
+const $linkHelp     = document.getElementById('link-help');
 
 let selectedText = '';
 let apiReachable = false;
@@ -27,17 +28,23 @@ function escapeHtml(s) {
     c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 }
 
+function updateButtons() {
+  const canSay = apiReachable && selectedText.length > 0;
+  $btnSayServer.disabled  = !canSay;
+  $btnSayBrowser.disabled = !canSay;
+}
+
 function renderPreview(text) {
   if (!text) {
     $preview.className = 'preview empty';
-    $preview.textContent = 'Выделите текст на странице и нажмите «Озвучить».';
-    $btnSay.disabled = true;
+    $preview.textContent = 'Выделите текст на странице и выберите режим озвучки.';
+    updateButtons();
     return;
   }
   const short = text.length > 280 ? text.slice(0, 280) + '…' : text;
   $preview.className = 'preview';
   $preview.innerHTML = '<b>Выделено (' + text.length + ' симв.):</b><br>' + escapeHtml(short);
-  $btnSay.disabled = !apiReachable;
+  updateButtons();
 }
 
 /* ============================================================
@@ -50,19 +57,18 @@ function ping() {
     if (chrome.runtime.lastError || !resp || !resp.ok) {
       apiReachable = false;
       setStatus('err', 'недоступен');
-      $btnSay.disabled = true;
+      updateButtons();
       return;
     }
     const data = resp.data || {};
     if (data.exeExists === false) {
       apiReachable = false;
       setStatus('err', 'exe не найден');
-      $btnSay.disabled = true;
     } else {
       apiReachable = true;
       setStatus('ok', 'онлайн');
-      $btnSay.disabled = !selectedText;
     }
+    updateButtons();
   });
 }
 
@@ -74,13 +80,6 @@ async function loadSelection() {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab || !tab.id) return '';
-
-    // chrome.scripting требует разрешения "scripting" + host_permissions,
-    // поэтому используем безопасный трюк: executeScript через chrome.scripting
-    // в MV3 доступен только при наличии permission.
-    // Чтобы не запрашивать лишних прав — используем content script через
-    // chrome.tabs.sendMessage, но его нет. Тогда получаем через scripting API,
-    // объявленный в manifest (см. примечание ниже).
 
     const results = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
@@ -98,8 +97,7 @@ async function loadSelection() {
     const text = (results && results[0] && results[0].result) || '';
     return text.trim();
   } catch (e) {
-    // На служебных страницах chrome://, chrome-extension:// и т.п.
-    // выполнение скрипта запрещено — просто вернём пусто.
+    // chrome://, chrome-extension://, PDF viewer, Web Store — scripting запрещён
     console.warn('[Говорилка] selection error:', e);
     return '';
   }
@@ -109,14 +107,23 @@ async function loadSelection() {
    Обработчики
    ============================================================ */
 
-$btnSay.addEventListener('click', () => {
+// 🔈 Озвучка на сервере
+$btnSayServer.addEventListener('click', () => {
   if (!selectedText) return;
-  chrome.runtime.sendMessage({ type: 'say', text: selectedText }, (resp) => {
-    // окно можно сразу закрывать — озвучка идёт в фоне
+  chrome.runtime.sendMessage({ type: 'say', mode: 'server', text: selectedText }, () => {
+    window.close(); // не ждём — озвучка идёт в фоне
+  });
+});
+
+// 🎧 Озвучка в браузере
+$btnSayBrowser.addEventListener('click', () => {
+  if (!selectedText) return;
+  chrome.runtime.sendMessage({ type: 'say', mode: 'browser', text: selectedText }, () => {
     window.close();
   });
 });
 
+// ⏹ Остановить (сервер + браузер)
 $btnStop.addEventListener('click', () => {
   chrome.runtime.sendMessage({ type: 'stop' }, () => {
     window.close();

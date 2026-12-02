@@ -30,6 +30,8 @@
     }
     .field input:focus { border-color: var(--accent); }
     .hint { font-size: 12px; color: var(--muted); }
+    .hint code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px;
+                 border: 1px solid var(--border); font-size: 11.5px; }
 
     .slider-row { display: flex; align-items: center; gap: 12px; }
     .slider-row input[type=range] { flex: 1; accent-color: var(--accent); }
@@ -52,6 +54,18 @@
     .dot.err  { background: var(--err);  box-shadow: 0 0 8px var(--err); }
     .dot.wait { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
 
+    /* новый блок — карточки режимов */
+    .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 4px; }
+    @media (max-width: 560px) { .modes { grid-template-columns: 1fr; } }
+    .mode {
+      background: var(--panel-2); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px 14px;
+    }
+    .mode h3 { margin: 0 0 6px; font-size: 13.5px; }
+    .mode p { margin: 0; font-size: 12px; color: var(--muted); }
+    .mode code { background: #0b1220; padding: 1px 5px; border-radius: 4px;
+                 border: 1px solid var(--border); font-size: 11.5px; }
+
     .toast { position: fixed; right: 20px; bottom: 20px; padding: 10px 16px;
              border-radius: 10px; background: var(--panel); border: 1px solid var(--border);
              box-shadow: 0 6px 24px rgba(0,0,0,.35); font-size: 14px; opacity: 0;
@@ -62,54 +76,70 @@
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <h1>Говорилка — настройки
-      <small>используются при озвучивании выделенного текста через контекстное меню</small>
-    </h1>
+<div class="wrap">
+  <h1>Говорилка — настройки
+    <small>используются при озвучивании выделенного текста через контекстное меню и popup</small>
+  </h1>
 
-    <div class="panel">
-      <h2>Подключение к API</h2>
+  <div class="panel">
+    <h2>Подключение к API</h2>
 
-      <div class="field">
-        <label for="apiUrl">Адрес REST API</label>
-        <input id="apiUrl" type="url" placeholder="http://192.168.15.20:8086">
-        <div class="hint">Полный URL без завершающего слэша, например <code>http://192.168.15.20:8086</code></div>
-      </div>
-
-      <div class="buttons">
-        <button class="btn-secondary" id="btn-ping" type="button">Проверить связь</button>
-      </div>
-      <div class="status" id="status" title="Проверить снова">
-        <span class="dot wait"></span><span class="status-text">проверка…</span>
-      </div>
-    </div>
-
-    <div class="panel">
-      <h2>Параметры озвучки</h2>
-
-      <div class="field">
-        <label for="voice">Голос</label>
-        <input id="voice" type="text" placeholder="irina (по умолчанию)">
-        <div class="hint">Оставьте пустым — сервер использует голос по умолчанию.</div>
-      </div>
-
-      <div class="field">
-        <label for="speed">Скорость (0–100)</label>
-        <div class="slider-row">
-          <input id="speed" type="range" min="0" max="100" step="5" value="90">
-          <span class="slider-val" id="speed-val">90</span>
-        </div>
-      </div>
+    <div class="field">
+      <label for="apiUrl">Адрес REST API</label>
+      <input id="apiUrl" type="url" placeholder="http://192.168.15.20:8086">
+      <div class="hint">Полный URL без завершающего слэша, например <code>http://192.168.15.20:8086</code> или <code>http://www.smwrap.ru:8086</code></div>
     </div>
 
     <div class="buttons">
-      <button class="btn-primary"   id="btn-save"    type="button">💾 Сохранить</button>
-      <button class="btn-secondary" id="btn-default" type="button">↺ Сбросить по умолчанию</button>
+      <button class="btn-secondary" id="btn-ping" type="button">Проверить связь</button>
+    </div>
+    <div class="status" id="status" title="Проверить снова">
+      <span class="dot wait"></span><span class="status-text">проверка…</span>
     </div>
   </div>
 
-  <div class="toast" id="toast"></div>
+  <div class="panel">
+    <h2>Режимы озвучки</h2>
+    <div class="modes">
+      <div class="mode">
+        <h3>🔈 На сервере</h3>
+        <p>Звук проигрывает сам сервер через <code>Govorilka_cp.exe</code>.
+          Браузер не участвует. Endpoint: <code>POST /api/say</code>.</p>
+      </div>
+      <div class="mode">
+        <h3>🎧 В браузере</h3>
+        <p>Сервер отдаёт WAV, браузер проигрывает его в фоне (offscreen).
+          Вкладку-источник можно закрыть. Endpoint: <code>POST /api/say/wav</code>.</p>
+      </div>
+    </div>
+  </div>
 
-  <script src="options.js"></script>
+  <div class="panel">
+    <h2>Параметры озвучки</h2>
+
+    <div class="field">
+      <label for="voice">Голос</label>
+      <input id="voice" type="text" placeholder="irina (по умолчанию)">
+      <div class="hint">Оставьте пустым — сервер использует голос по умолчанию.</div>
+    </div>
+
+    <div class="field">
+      <label for="speed">Скорость (0–100)</label>
+      <div class="slider-row">
+        <input id="speed" type="range" min="0" max="100" step="5" value="90">
+        <span class="slider-val" id="speed-val">90</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="buttons">
+    <button class="btn-primary"   id="btn-save"    type="button">💾 Сохранить</button>
+    <button class="btn-secondary" id="btn-default" type="button">↺ Сбросить по умолчанию</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="options.js"></script>
 </body>
 </html>

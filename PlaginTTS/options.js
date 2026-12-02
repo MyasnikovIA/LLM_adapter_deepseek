@@ -1,4 +1,4 @@
-// options.js — страница настроек расширения
+// options.js — страница настроек расширения (v1.1)
 'use strict';
 
 const DEFAULTS = {
@@ -72,10 +72,26 @@ async function ping() {
     const data = await res.json();
 
     if (data && data.exeExists === false) {
+      // Критично: без exe не работает ни серверная, ни браузерная озвучка
       setStatus('err', 'exe не найден на сервере');
-    } else {
-      setStatus('ok', 'онлайн');
+      return;
     }
+
+    // Дополнительно — мягкая проверка /api/say/wav (для режима «в браузере»).
+    // Если endpoint отсутствует — предупреждаем, но не блокируем серверный режим.
+    let wavOk = true;
+    try {
+      const probe = await fetch(apiUrl + '/api/say/wav', {
+        method: 'OPTIONS',
+        cache: 'no-store'
+      });
+      // Любой HTTP-статус означает, что endpoint существует (404 — нет).
+      if (probe.status === 404) wavOk = false;
+    } catch (_) { wavOk = false; }
+
+    if (wavOk) setStatus('ok', 'онлайн');
+    else       setStatus('wait', 'онлайн, но /api/say/wav недоступен');
+
   } catch (e) {
     setStatus('err', 'недоступен');
   }

@@ -11,7 +11,7 @@
     }
     * { box-sizing: border-box; }
     body {
-      margin: 0; width: 340px;
+      margin: 0; width: 360px;
       background: var(--bg); color: var(--text);
       font: 14px/1.45 "Segoe UI", Roboto, sans-serif;
     }
@@ -61,6 +61,12 @@
     .btn-stop      { background: rgba(239,68,68,.1); color: var(--err); border-color: var(--err); }
     .btn-stop:hover:not(:disabled) { background: rgba(239,68,68,.2); }
 
+    .hint {
+      font-size: 11px; color: var(--muted); text-align: center;
+      margin: 8px 0 0; line-height: 1.35;
+    }
+    .hint b { color: var(--text); font-weight: 500; }
+
     .foot {
       display: flex; justify-content: space-between; align-items: center;
       padding: 10px 16px; border-top: 1px solid var(--border);
@@ -73,28 +79,34 @@
   </style>
 </head>
 <body>
-  <div class="head">
-    <h1>Говорилка <span>TTS</span></h1>
-    <div class="status" id="status" title="Проверить снова">
-      <span class="dot wait"></span><span class="status-text">проверка…</span>
-    </div>
+<div class="head">
+  <h1>Говорилка <span>TTS</span></h1>
+  <div class="status" id="status" title="Проверить снова">
+    <span class="dot wait"></span><span class="status-text">проверка…</span>
+  </div>
+</div>
+
+<div class="body">
+  <div class="preview empty" id="preview">Выделите текст на странице и выберите режим озвучки.</div>
+
+  <div class="buttons">
+    <button class="btn-primary"   id="btn-say-server"  type="button" disabled>🔈 Озвучить на сервере</button>
+    <button class="btn-secondary" id="btn-say-browser" type="button" disabled>🎧 Озвучить в браузере</button>
+    <button class="btn-stop"      id="btn-stop"        type="button">⏹ Остановить озвучку</button>
+    <button class="btn-secondary" id="btn-options"     type="button">⚙ Настройки</button>
   </div>
 
-  <div class="body">
-    <div class="preview empty" id="preview">Выделите текст на странице и нажмите «Озвучить».</div>
+  <p class="hint">
+    <b>🔈 на сервере</b> — звук идёт из <code>Govorilka_cp.exe</code>, браузер не участвует.<br>
+    <b>🎧 в браузере</b> — сервер отдаёт WAV, играет вкладка-расширение (в фоне).
+  </p>
+</div>
 
-    <div class="buttons">
-      <button class="btn-primary"   id="btn-say"     type="button" disabled>🔊 Озвучить выделенное</button>
-      <button class="btn-stop"      id="btn-stop"    type="button">⏹ Остановить озвучку</button>
-      <button class="btn-secondary" id="btn-options" type="button">⚙ Настройки</button>
-    </div>
-  </div>
+<div class="foot">
+  <span>ПКМ по тексту → <span class="hotkey">Озвучить</span></span>
+  <a href="#" id="link-help">Справка</a>
+</div>
 
-  <div class="foot">
-    <span>ПКМ по тексту → <span class="hotkey">Озвучить</span></span>
-    <a href="#" id="link-help">Справка</a>
-  </div>
-
-  <script src="popup.js"></script>
+<script src="popup.js"></script>
 </body>
 </html>

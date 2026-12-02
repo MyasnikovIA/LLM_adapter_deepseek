@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Govorilka offscreen</title>
+    <!--
+      Создаётся из background.js через chrome.offscreen.createDocument().
+      Невидим для пользователя. Нужен только для:
+        • fetch() к /api/say/wav
+        • воспроизведения WAV через HTMLAudioElement
+        • отправки прогресса обратно в background.js
+    -->
+</head>
+<body>
+<audio id="player" preload="auto"></audio>
+<script src="offscreen.js"></script>
+</body>
+</html>

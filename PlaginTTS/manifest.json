@@ -1,19 +1,23 @@
 {
   "manifest_version": 3,
   "name": "Говорилка — озвучивание выделенного текста",
-  "version": "1.0.0",
-  "description": "Отправляет выделенный текст в REST API «Говорилка» и озвучивает на сервере в фоне.",
+  "version": "1.1.0",
+  "description": "Отправляет выделенный текст в REST API «Говорилка»: озвучка на сервере или в браузере (в фоне).",
+  "minimum_chrome_version": "109",
 
   "permissions": [
     "contextMenus",
     "notifications",
     "storage",
     "activeTab",
-    "scripting"
+    "scripting",
+    "offscreen"
   ],
 
   "host_permissions": [
     "http://192.168.15.20:8086/*",
+    "http://www.smwrap.ru:8086/*",
+    "http://smwrap.ru:8086/*",
     "http://localhost:8086/*",
     "http://127.0.0.1:8086/*",
     "http://*:8086/*"
