@@ -1,0 +1,18 @@
+{
+  "debug": true,
+  "autoLaunchBrowsers": true,
+  "chromePathWindows": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "browsers": [],
+  "consoleWidth": 120,
+  "deepseekUrl": "https://chat.deepseek.com/",
+  "modelName": "DeepSeekCloud",
+  "maxFileBytes": 20971520,
+  "port": 11434,
+  "extensionDir": "C:\\JavaProject\\LLM_adapter_deepseek\\PlaginChrome",
+  "maxTotalBytes": 52428800,
+  "hideAddressBar": true,
+  "mailAdminUrl": "https://mail.smwrap.ru/admin",
+  "chromePathLinux": "",
+  "mailClientUrl": "https://mail.smwrap.ru/webmail",
+  "watchdogTimeoutMs": 120000
+}

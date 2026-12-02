@@ -41,3 +41,4 @@ build/
 
 data/accounts.json
 out/artifacts/LLM_adapter_deepseek_jar/data/accounts.json
+out/artifacts/LLM_adapter_deepseek_jar/data_del/accounts.json
