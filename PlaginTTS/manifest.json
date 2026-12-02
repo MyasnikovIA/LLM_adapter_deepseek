@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Говорилка — озвучивание выделенного текста",
+  "version": "1.0.0",
+  "description": "Отправляет выделенный текст в REST API «Говорилка» и озвучивает на сервере в фоне.",
+
+  "permissions": [
+    "contextMenus",
+    "notifications",
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
+
+  "host_permissions": [
+    "http://192.168.15.20:8086/*",
+    "http://localhost:8086/*",
+    "http://127.0.0.1:8086/*",
+    "http://*:8086/*"
+  ],
+
+  "background": {
+    "service_worker": "background.js"
+  },
+
+  "options_page": "options.html",
+
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Говорилка"
+  }
+}

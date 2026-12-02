@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Говорилка — настройки</title>
+  <style>
+    :root {
+      --bg: #0f172a; --panel: #1e293b; --panel-2: #273449; --border: #334155;
+      --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; --accent-2: #0ea5e9;
+      --ok: #22c55e; --err: #ef4444; --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text);
+                 font: 15px/1.5 "Segoe UI", Roboto, sans-serif; }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 28px 20px 60px; }
+
+    h1 { font-size: 22px; margin: 0 0 4px; }
+    h1 small { color: var(--muted); font-size: 13px; display: block; margin-top: 2px; font-weight: 400; }
+
+    .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+             padding: 20px; margin-top: 20px; }
+    .panel h2 { margin: 0 0 16px; font-size: 14px; text-transform: uppercase; color: var(--muted); }
+
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; }
+    .field:last-child { margin-bottom: 0; }
+    .field label { font-size: 12px; color: var(--muted); text-transform: uppercase; }
+    .field input[type=text], .field input[type=url], .field input[type=password] {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px 12px; font: inherit; outline: none;
+    }
+    .field input:focus { border-color: var(--accent); }
+    .hint { font-size: 12px; color: var(--muted); }
+
+    .slider-row { display: flex; align-items: center; gap: 12px; }
+    .slider-row input[type=range] { flex: 1; accent-color: var(--accent); }
+    .slider-val { min-width: 42px; text-align: center; background: var(--panel-2);
+                  border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; }
+
+    .buttons { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+    button { font: inherit; font-weight: 600; cursor: pointer; border: 1px solid transparent;
+             border-radius: 10px; padding: 11px 18px; transition: .15s; }
+    .btn-primary { background: var(--accent-2); color: #00121f; }
+    .btn-primary:hover { background: var(--accent); }
+    .btn-secondary { background: transparent; color: var(--text); border-color: var(--border); }
+    .btn-secondary:hover { border-color: var(--accent); }
+
+    .status { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px;
+              padding: 6px 12px; border-radius: 999px; background: var(--panel-2);
+              border: 1px solid var(--border); font-size: 13px; color: var(--muted); }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+    .dot.ok   { background: var(--ok);   box-shadow: 0 0 8px var(--ok); }
+    .dot.err  { background: var(--err);  box-shadow: 0 0 8px var(--err); }
+    .dot.wait { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
+
+    .toast { position: fixed; right: 20px; bottom: 20px; padding: 10px 16px;
+             border-radius: 10px; background: var(--panel); border: 1px solid var(--border);
+             box-shadow: 0 6px 24px rgba(0,0,0,.35); font-size: 14px; opacity: 0;
+             transform: translateY(10px); transition: .2s; pointer-events: none; }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .toast.ok  { border-color: var(--ok);  color: var(--ok); }
+    .toast.err { border-color: var(--err); color: var(--err); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Говорилка — настройки
+      <small>используются при озвучивании выделенного текста через контекстное меню</small>
+    </h1>
+
+    <div class="panel">
+      <h2>Подключение к API</h2>
+
+      <div class="field">
+        <label for="apiUrl">Адрес REST API</label>
+        <input id="apiUrl" type="url" placeholder="http://192.168.15.20:8086">
+        <div class="hint">Полный URL без завершающего слэша, например <code>http://192.168.15.20:8086</code></div>
+      </div>
+
+      <div class="buttons">
+        <button class="btn-secondary" id="btn-ping" type="button">Проверить связь</button>
+      </div>
+      <div class="status" id="status" title="Проверить снова">
+        <span class="dot wait"></span><span class="status-text">проверка…</span>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Параметры озвучки</h2>
+
+      <div class="field">
+        <label for="voice">Голос</label>
+        <input id="voice" type="text" placeholder="irina (по умолчанию)">
+        <div class="hint">Оставьте пустым — сервер использует голос по умолчанию.</div>
+      </div>
+
+      <div class="field">
+        <label for="speed">Скорость (0–100)</label>
+        <div class="slider-row">
+          <input id="speed" type="range" min="0" max="100" step="5" value="90">
+          <span class="slider-val" id="speed-val">90</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="buttons">
+      <button class="btn-primary"   id="btn-save"    type="button">💾 Сохранить</button>
+      <button class="btn-secondary" id="btn-default" type="button">↺ Сбросить по умолчанию</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="options.js"></script>
+</body>
+</html>
