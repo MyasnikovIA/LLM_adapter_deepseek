@@ -1,17 +1,12 @@
-// offscreen.js — воспроизведение WAV-озвучки в фоне
+// offscreen.js — воспроизведение WAV-озвучки в фоне (v1.2)
 'use strict';
 
 /* ============================================================
-   Роль offscreen-документа:
+   Роль offscreen-документа (v1.2 — без разбивки по предложениям):
      1. Получить от background.js { type:'play', payload:{text,apiUrl,voice,speed} }
-     2. Разбить текст на предложения
-     3. Для каждого предложения:
-        a) fetch POST apiUrl/api/say/wav  → WAV-blob
-        b) new Audio() → play() → ждать onended
-        c) отправить offscreen:progress в background
-     4. По завершении: offscreen:done
-        При ошибке:    offscreen:error
-        При stop:      offscreen:stopped
+     2. Отправить ВЕСЬ текст одним POST на apiUrl/api/say/wav
+     3. Получить один WAV-blob → проиграть через HTMLAudioElement
+     4. Отправить offscreen:done / offscreen:error / offscreen:stopped
    ============================================================ */
 
 let current = null;  // активная сессия { stopped, controller, audio, audioUrl }
@@ -53,7 +48,7 @@ function post(type, payload) {
 }
 
 /* ============================================================
-   3. Основной сценарий воспроизведения
+   3. Основной сценарий воспроизведения (один запрос — один WAV)
    ============================================================ */
 
 async function startPlayback(payload) {
@@ -66,17 +61,6 @@ async function startPlayback(payload) {
     return;
   }
 
-  // Разбиваем так же, как index.html (playInBrowser), чтобы поведение
-  // браузерной озвучки в панели и в расширении было идентичным.
-  const sentences = text.match(/[^.!?\n]+[.!?]*/g)
-    .map(s => s.trim())
-    .filter(s => s.length > 0);
-
-  if (sentences.length === 0) {
-    post('offscreen:error', { message: 'Не удалось разбить текст на предложения' });
-    return;
-  }
-
   const session = {
     stopped: false,
     controller: null,   // текущий AbortController
@@ -85,59 +69,64 @@ async function startPlayback(payload) {
   };
   current = session;
 
+  // Прогресс «[1/1]» — теперь у нас ровно один запрос
+  post('offscreen:progress', {
+    index: 1,
+    total: 1,
+    preview: text.length > 60 ? text.slice(0, 60) + '…' : text
+  });
+
   try {
-    for (let i = 0; i < sentences.length; i++) {
-      if (session.stopped) break;
+    // --- один запрос WAV на весь текст ---
+    const controller = new AbortController();
+    session.controller = controller;
 
-      const sentence = sentences[i];
-      post('offscreen:progress', {
-        index: i + 1,
-        total: sentences.length,
-        preview: sentence.length > 60 ? sentence.slice(0, 60) + '…' : sentence
+    const body = { text: text, speed: Number(payload.speed) || 90 };
+    if (payload.voice) body.voice = payload.voice;
+
+    let res;
+    try {
+      res = await fetch(payload.apiUrl + '/api/say/wav', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: controller.signal
       });
-
-      // --- запрос WAV ---
-      const controller = new AbortController();
-      session.controller = controller;
-
-      const body = { text: sentence, speed: Number(payload.speed) || 90 };
-      if (payload.voice) body.voice = payload.voice;
-
-      let res;
-      try {
-        res = await fetch(payload.apiUrl + '/api/say/wav', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-          signal: controller.signal
-        });
-      } catch (e) {
-        if (e.name === 'AbortError' || session.stopped) break;
-        throw e;
-      } finally {
-        session.controller = null;
+    } catch (e) {
+      if (e.name === 'AbortError' || session.stopped) {
+        post('offscreen:stopped', {});
+        return;   // finally всё равно выполнит cleanup()
       }
-
-      if (session.stopped) break;
-
-      if (!res.ok) {
-        let err = 'HTTP ' + res.status;
-        try { const j = await res.json(); if (j.message) err = j.message; } catch (_) {}
-        throw new Error(err);
-      }
-
-      // --- blob → objectURL ---
-      const blob = await res.blob();
-      if (session.stopped) break;
-
-      if (session.audioUrl) {
-        try { URL.revokeObjectURL(session.audioUrl); } catch (_) {}
-      }
-      session.audioUrl = URL.createObjectURL(blob);
-
-      // --- воспроизведение ---
-      await playOne(session.audioUrl, session);
+      throw e;
+    } finally {
+      session.controller = null;
     }
+
+    if (session.stopped) {
+      post('offscreen:stopped', {});
+      return;
+    }
+
+    if (!res.ok) {
+      let err = 'HTTP ' + res.status;
+      try { const j = await res.json(); if (j.message) err = j.message; } catch (_) {}
+      throw new Error(err);
+    }
+
+    // --- blob → objectURL ---
+    const blob = await res.blob();
+    if (session.stopped) {
+      post('offscreen:stopped', {});
+      return;
+    }
+
+    if (session.audioUrl) {
+      try { URL.revokeObjectURL(session.audioUrl); } catch (_) {}
+    }
+    session.audioUrl = URL.createObjectURL(blob);
+
+    // --- воспроизведение целиком ---
+    await playOne(session.audioUrl, session);
 
     if (session.stopped) post('offscreen:stopped', {});
     else                 post('offscreen:done', {});
