@@ -17,30 +17,22 @@ import java.util.Locale;
 /**
  * Загрузчик config.json.
  *
- * Поведение:
- *   1) Если файла нет — создаётся шаблон с комментариями по указанному
- *      пути (создаются и родительские каталоги), затем грузится.
- *   2) Если файл пустой — перезаписывается шаблоном.
- *   3) Перед парсингом из текста удаляются комментарии
- *      (// до конца строки и / * ... * /), при этом содержимое строковых
- *      литералов ("...") не затрагивается.
- *   4) chromePathWindows / chromePathLinux — путь к браузеру.
- *      Пусто (""/null) — авто-поиск Chrome, иначе системный браузер.
- *   5) browsers — массив профилей (--user-data-dir).
- *   6) hideAddressBar — режим отображения адресной строки у DeepSeek-окон.
- *   7) extensionDir — каталог пользовательского расширения, которое
- *      подключается к КАЖДОМУ запуску Chrome через --load-extension.
+ * ИЗМЕНЕНИЕ (поддержка нескольких расширений):
+ *   extensionDir теперь читается в ЛЮБОМ из вариантов:
+ *     "extensionDir": null              → наследовать/пусто
+ *     "extensionDir": ""                → пусто (без расширений)
+ *     "extensionDir": "C:/ext"          → один каталог
+ *     "extensionDir": ["C:/e1","C:/e2"] → несколько каталогов
  *
- * НОВОЕ:
- *   • Сеттеры для всех полей, которые меняются из UI (SettingsDialog).
- *   • save() — сохраняет текущие значения в тот же config.json, из которого
- *     был загружен (или в новый, если load() не вызывался). Формат — чистый
- *     JSON без комментариев (комментарии теряются при первом сохранении
- *     из UI; это ожидаемо — GUI-настройки сами по себе документированы).
- *   • getConfigFile() — путь к файлу, из которого загружались настройки
- *     (нужен SettingsDialog для отображения).
- *   • parseFromJson() теперь читает autoLaunchBrowsers (раньше поле
- *     было объявлено, но не парсилось — фактически всегда false).
+ *   Обратная совместимость API сохранена:
+ *     getExtensionDir()        → первый каталог (или "")
+ *     setExtensionDir(String)  → задать один каталог
+ *   Добавлено:
+ *     getExtensionDirs()       → List<String>
+ *     setExtensionDirs(List)   → задать несколько
+ *
+ *   При сохранении: если каталогов 0 — пишем null;
+ *   если 1 — пишем строку (старый формат); если >1 — пишем массив.
  */
 public final class Config {
 
@@ -82,11 +74,15 @@ public final class Config {
     // Имя модели в Ollama / OpenAI API
     "modelName": "DeepSeekCloud",
 
-    /* Папка пользовательского Chrome-расширения (unpacked).
-       Если задана и существует — при КАЖДОМ запуске Chrome будут
-       добавлены флаги --load-extension=<dir> и --disable-extensions-except=<dir>.
-       null / "" = расширение не подключать.
-       Пример: "C:/JavaProject/LLM_adapter_deepseek/extension" */
+    /* Папки пользовательских Chrome-расширений (unpacked).
+       Может быть:
+         null          — расширения не подключать;
+         "C:/ext"      — один каталог (старый формат);
+         ["C:/e1","C:/e2"] — несколько каталогов.
+
+       При КАЖДОМ запуске Chrome для всех каталогов будут добавлены
+       флаги --load-extension=<paths> и --disable-extensions-except=<paths>,
+       где paths — список через запятую. */
     "extensionDir": null,
 
     /* ============================================================
@@ -115,6 +111,9 @@ public final class Config {
        ============================================================ */
     "browsers": [],
 
+    // Запускать браузеры из browsers[] при старте приложения
+    "autoLaunchBrowsers": false,
+
     /* Почтовый клиент — открывается ОТДЕЛЬНЫМ окном в обычном режиме.
        null или "" = не открывать. */
     "mailClientUrl": null,
@@ -136,7 +135,9 @@ public final class Config {
     private String  deepseekUrl       = "https://chat.deepseek.com/";
     private String  mailClientUrl     = "";
     private String  mailAdminUrl      = "";
-    private String  extensionDir      = "";
+
+    /** Список каталогов расширений (пустой — не подключаем). */
+    private List<String> extensionDirs = Collections.emptyList();
 
     private String  chromePathWindows = "";
     private String  chromePathLinux   = "";
@@ -299,13 +300,7 @@ public final class Config {
     // ============================================================
     /**
      * Сохраняет текущие значения в тот же config.json, из которого
-     * загружались настройки. Если load() не вызывался или был передан
-     * null — сохранение в стандартный путь относительно CWD не выполняется
-     * (печатается предупреждение).
-     *
-     * Формат — чистый JSON с отступом 2 (комментарии не сохраняются:
-     * после первого сохранения из UI файл будет без них; это ожидаемо,
-     * GUI-настройки документируют себя сами).
+     * загружались настройки.
      */
     public synchronized void save() throws IOException {
         File f = configFile;
@@ -319,9 +314,6 @@ public final class Config {
         System.out.println("[CONFIG] saved: " + f.getAbsolutePath());
     }
 
-    /**
-     * Возвращает путь к текущему config.json (null, если load не вызывался).
-     */
     public static File getConfigFile() {
         return configFile;
     }
@@ -341,18 +333,12 @@ public final class Config {
         this.mailClientUrl     = obj.optString("mailClientUrl", "");
         this.mailAdminUrl      = obj.optString("mailAdminUrl", "");
 
-        // extensionDir: null или строка
-        if (obj.isNull("extensionDir") || !obj.has("extensionDir")) {
-            this.extensionDir = "";
-        } else {
-            this.extensionDir = obj.optString("extensionDir", "");
-        }
+        // extensionDir: null / "" / "path" / ["p1","p2"]
+        this.extensionDirs = parseExtensionDirs(obj);
 
         this.chromePathWindows = obj.optString("chromePathWindows", "");
         this.chromePathLinux   = obj.optString("chromePathLinux",   "");
         this.hideAddressBar    = obj.optBoolean("hideAddressBar", false);
-
-        // ИСПРАВЛЕНО: autoLaunchBrowsers теперь реально читается
         this.autoLaunchBrowsers = obj.optBoolean("autoLaunchBrowsers", false);
 
         // browsers: массив строк или объектов {"userDataDir": "..."}
@@ -376,9 +362,36 @@ public final class Config {
     }
 
     /**
+     * Читает extensionDir в ЛЮБОМ из форматов:
+     *   null / отсутствует → пустой список (не подключаем);
+     *   ""                 → пустой список;
+     *   "C:/ext"           → [C:/ext];
+     *   ["p1","p2"]        → [p1,p2].
+     */
+    private static List<String> parseExtensionDirs(JSONObject obj) {
+        if (!obj.has("extensionDir") || obj.isNull("extensionDir")) {
+            return Collections.emptyList();
+        }
+        Object v = obj.opt("extensionDir");
+        List<String> out = new ArrayList<>();
+        if (v instanceof JSONArray) {
+            JSONArray arr = (JSONArray) v;
+            for (int i = 0; i < arr.length(); i++) {
+                String s = arr.optString(i, "");
+                if (s != null) {
+                    s = s.trim();
+                    if (!s.isEmpty()) out.add(s);
+                }
+            }
+        } else if (v instanceof String) {
+            String s = ((String) v).trim();
+            if (!s.isEmpty()) out.add(s);
+        }
+        return out.isEmpty() ? Collections.emptyList() : out;
+    }
+
+    /**
      * Собирает JSONObject из текущих значений.
-     * Используется save(). Порядок полей повторяет шаблон
-     * (для удобства ручного чтения после сохранения из UI).
      */
     private JSONObject toJsonObject() {
         JSONObject o = new JSONObject();
@@ -392,11 +405,14 @@ public final class Config {
         o.put("deepseekUrl",       deepseekUrl);
         o.put("modelName",         modelName);
 
-        // extensionDir: null если пусто (соответствует шаблону)
-        if (extensionDir == null || extensionDir.isEmpty()) {
+        // extensionDir — обратная совместимость:
+        //   0 → null; 1 → строка; >=2 → массив.
+        if (extensionDirs == null || extensionDirs.isEmpty()) {
             o.put("extensionDir", JSONObject.NULL);
+        } else if (extensionDirs.size() == 1) {
+            o.put("extensionDir", extensionDirs.get(0));
         } else {
-            o.put("extensionDir", extensionDir);
+            o.put("extensionDir", new JSONArray(extensionDirs));
         }
 
         o.put("chromePathWindows", chromePathWindows);
@@ -443,7 +459,22 @@ public final class Config {
     public String  getDeepseekUrl()       { return deepseekUrl; }
     public String  getMailClientUrl()     { return mailClientUrl; }
     public String  getMailAdminUrl()      { return mailAdminUrl; }
-    public String  getExtensionDir()      { return extensionDir; }
+
+    /**
+     * BACKWARD-COMPAT: возвращает первый каталог расширения или "".
+     * Старый код, использующий одиночный путь, продолжает работать.
+     */
+    public String getExtensionDir() {
+        return (extensionDirs == null || extensionDirs.isEmpty())
+                ? "" : extensionDirs.get(0);
+    }
+
+    /** Полный список каталогов расширений (никогда не null). */
+    public List<String> getExtensionDirs() {
+        return extensionDirs == null
+                ? Collections.emptyList()
+                : Collections.unmodifiableList(extensionDirs);
+    }
 
     public String  getChromePathWindows() { return chromePathWindows; }
     public String  getChromePathLinux()   { return chromePathLinux; }
@@ -464,9 +495,39 @@ public final class Config {
     // ============================================================
     //  Сеттеры (для SettingsDialog)
     // ============================================================
+    /**
+     * BACKWARD-COMPAT: задать один каталог (null/"" — очистить).
+     */
     public void setExtensionDir(String v) {
-        this.extensionDir = (v == null) ? "" : v.trim();
+        if (v == null || v.trim().isEmpty()) {
+            this.extensionDirs = Collections.emptyList();
+        } else {
+            List<String> list = new ArrayList<>(1);
+            list.add(v.trim());
+            this.extensionDirs = list;
+        }
     }
+
+    /**
+     * Задать несколько каталогов (null/пустой список — очистить).
+     */
+    public void setExtensionDirs(List<String> dirs) {
+        if (dirs == null || dirs.isEmpty()) {
+            this.extensionDirs = Collections.emptyList();
+            return;
+        }
+        List<String> clean = new ArrayList<>();
+        for (String s : dirs) {
+            if (s != null) {
+                String t = s.trim();
+                if (!t.isEmpty()) clean.add(t);
+            }
+        }
+        this.extensionDirs = clean.isEmpty()
+                ? Collections.emptyList()
+                : clean;
+    }
+
     public void setChromePathWindows(String v) {
         this.chromePathWindows = (v == null) ? "" : v.trim();
     }

@@ -10,7 +10,6 @@ import ru.miacomsoft.rdp.android_server.util.RussianNameGenerator;
 import ru.miacomsoft.rdp.android_server.util.Translit;
 
 import javax.swing.*;
-import javax.swing.filechooser.FileFilter;
 import java.awt.*;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.ActionListener;
@@ -21,7 +20,10 @@ import java.io.IOException;
 import java.net.URI;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 public class AccountDialog extends JDialog {
 
@@ -42,10 +44,11 @@ public class AccountDialog extends JDialog {
     private JTextField    urlField;
     private JTextField    chromePathField;
 
-    // --- расширение (per-account override) ---
+    // --- расширения (per-account override) ---
     private JCheckBox     inheritExtensionCheck;
-    private JTextField    extensionDirField;
+    private JTextArea     extensionDirArea;      // один путь = одна строка
     private JButton       extensionPickBtn;
+    private JButton       extensionClearBtn;
     private JLabel        extensionHint;
 
     private JTextField    profileDirField;
@@ -74,7 +77,7 @@ public class AccountDialog extends JDialog {
         else                initDefaults();
 
         pack();
-        setSize(920, 880);
+        setSize(940, 920);
         setLocationRelativeTo(owner);
     }
 
@@ -89,18 +92,33 @@ public class AccountDialog extends JDialog {
         chromePathField    = new JTextField(30);
         profileDirField    = new JTextField(30);
 
-        // --- расширение ---
-        inheritExtensionCheck = new JCheckBox("Использовать каталог из настроек");
+        // --- расширения ---
+        inheritExtensionCheck = new JCheckBox("Использовать каталоги из настроек");
         inheritExtensionCheck.setToolTipText(
-                "Если включено — для этого аккаунта будет использоваться каталог\n" +
-                        "расширения из общих настроек (config.extensionDir).\n" +
-                        "Если выключено и поле пустое — расширение для этого\n" +
-                        "аккаунта НЕ подключается.\n" +
-                        "Если выключено и поле заполнено — используется указанный путь.");
-        extensionDirField = new JTextField(30);
-        extensionPickBtn  = new JButton("Выбрать…");
+                "Если включено — для этого аккаунта будут использоваться все\n" +
+                        "каталоги расширений из общих настроек (config.extensionDir).\n" +
+                        "Если выключено и список пуст — расширения для этого\n" +
+                        "аккаунта НЕ подключаются.\n" +
+                        "Если выключено и есть пути — используются только они.");
+
+        extensionDirArea = new JTextArea(4, 30);
+        extensionDirArea.setLineWrap(false);
+        extensionDirArea.setWrapStyleWord(false);
+        extensionDirArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+
+        extensionPickBtn = new JButton("Добавить…");
         extensionPickBtn.setMargin(new Insets(2, 8, 2, 8));
-        extensionPickBtn.addActionListener(e -> chooseExtensionDir());
+        extensionPickBtn.setToolTipText("Добавить каталог расширения в список");
+        extensionPickBtn.addActionListener(e -> addExtensionDir());
+
+        extensionClearBtn = new JButton("Очистить");
+        extensionClearBtn.setMargin(new Insets(2, 8, 2, 8));
+        extensionClearBtn.setToolTipText("Удалить все пути из списка");
+        extensionClearBtn.addActionListener(e -> {
+            extensionDirArea.setText("");
+            updateExtensionFieldState();
+        });
+
         extensionHint = new JLabel(" ");
         extensionHint.setFont(extensionHint.getFont().deriveFont(Font.ITALIC, 11f));
         extensionHint.setForeground(new Color(0x707070));
@@ -140,13 +158,13 @@ public class AccountDialog extends JDialog {
 
         addEmailRow(form, g, row++);
 
-        addPasswordRow(form, g, row++, "Пароль почты:",             passwordField);
-        addPasswordRow(form, g, row++, "Доп. пароль (DeepSeek):",   passwordExtraField);
+        addPasswordRow(form, g, row++, "Пароль почты:",           passwordField);
+        addPasswordRow(form, g, row++, "Доп. пароль (DeepSeek):", passwordExtraField);
 
-        addRow(form, g, row++, "URL:",                       urlField);
-        addRow(form, g, row++, "Путь к chrome.exe:",         chromePathField);
+        addRow(form, g, row++, "URL:",               urlField);
+        addRow(form, g, row++, "Путь к chrome.exe:", chromePathField);
 
-        // --- расширение: чекбокс + поле + кнопка + подсказка ---
+        // --- расширения: чекбокс + textarea + кнопки + подсказка ---
         addExtensionRow(form, g, row++);
 
         addRow(form, g, row++, "Профиль (--user-data-dir):", profileDirField);
@@ -302,22 +320,28 @@ public class AccountDialog extends JDialog {
     }
 
     /**
-     * Строка «Расширение»:
-     *   [x] Использовать каталог из настроек
-     *   [ поле пути ................ ] [Выбрать…]
+     * Строка «Расширения»:
+     *   [x] Использовать каталоги из настроек
+     *   [ textarea: один путь = одна строка ]
+     *   [Добавить…] [Очистить]
      *   (подсказка: что означает текущий выбор)
      */
     private void addExtensionRow(JPanel p, GridBagConstraints g, int row) {
         g.gridx = 0; g.gridy = row; g.weightx = 0;
-        p.add(new JLabel("Каталог расширения:"), g);
+        p.add(new JLabel("Каталоги расширений:"), g);
 
         JPanel wrap = new JPanel(new BorderLayout(4, 0));
 
         JPanel inner = new JPanel(new BorderLayout(4, 0));
-        inner.add(extensionDirField, BorderLayout.CENTER);
+        JScrollPane areaScroll = new JScrollPane(extensionDirArea);
+        areaScroll.setPreferredSize(new Dimension(400, 90));
+        inner.add(areaScroll, BorderLayout.CENTER);
+
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
         actions.add(extensionPickBtn);
+        actions.add(extensionClearBtn);
         inner.add(actions, BorderLayout.EAST);
+
         wrap.add(inner, BorderLayout.NORTH);
         wrap.add(inheritExtensionCheck, BorderLayout.CENTER);
         wrap.add(extensionHint, BorderLayout.SOUTH);
@@ -366,13 +390,6 @@ public class AccountDialog extends JDialog {
 
     // ---------- Данные ----------
 
-    /**
-     * Значения по умолчанию для нового аккаунта берутся из Config:
-     *   • url        — Config.getDeepseekUrl() (или Account.DEFAULT_URL);
-     *   • chromePath — Config.getChromePath() (или Account.DEFAULT_CHROME);
-     *   • extensionDir — флаг «наследовать» включён, поле показывает
-     *                    Config.getExtensionDir() как подсказку.
-     */
     private void initDefaults() {
         Config cfg = Config.get();
         Account a = new Account();
@@ -399,7 +416,6 @@ public class AccountDialog extends JDialog {
         passwordExtraField.setText(nz(a.passwordExtra));
         urlField.setText(a.url == null ? Account.DEFAULT_URL : a.url);
 
-        // chromePath: показываем значение из аккаунта, если пусто — из Config
         String chrome = a.chromePath;
         if (chrome == null || chrome.isBlank()) {
             String cfgChrome = Config.get().getChromePath();
@@ -408,14 +424,17 @@ public class AccountDialog extends JDialog {
         }
         chromePathField.setText(chrome);
 
-        // extensionDir: null → наследовать; "" → без плагина; иначе — свой путь
+        // extensionDir:
+        //   null      → наследовать, показываем каталоги из Config
+        //   []        → без плагина, пустое поле
+        //   [a,b,…]   → показываем по строке на каждый
         if (a.extensionDir == null) {
             inheritExtensionCheck.setSelected(true);
-            String cfgExt = Config.get().getExtensionDir();
-            extensionDirField.setText(cfgExt == null ? "" : cfgExt);
+            List<String> cfgDirs = Config.get().getExtensionDirs();
+            extensionDirArea.setText(joinLines(cfgDirs));
         } else {
             inheritExtensionCheck.setSelected(false);
-            extensionDirField.setText(a.extensionDir);
+            extensionDirArea.setText(joinLines(a.extensionDir));
         }
         updateExtensionFieldState();
 
@@ -436,29 +455,55 @@ public class AccountDialog extends JDialog {
 
     private static String nz(String s) { return s == null ? "" : s; }
 
+    private static String joinLines(List<String> dirs) {
+        if (dirs == null || dirs.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String d : dirs) {
+            if (d == null) continue;
+            String t = d.trim();
+            if (t.isEmpty()) continue;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(t);
+        }
+        return sb.toString();
+    }
+
+    /** Разбирает textarea построчно → список непустых путей (без дубликатов). */
+    private static List<String> parseExtensionDirs(String text) {
+        if (text == null || text.isBlank()) return Collections.emptyList();
+        Set<String> set = new LinkedHashSet<>();
+        for (String line : text.split("\\R")) {
+            String t = line.trim();
+            if (!t.isEmpty()) set.add(t);
+        }
+        return new ArrayList<>(set);
+    }
+
     /**
-     * Обновляет состояние поля extensionDirField и подсказки
-     * в зависимости от чекбокса inheritExtensionCheck.
+     * Обновляет состояние textarea и подсказки в зависимости от чекбокса.
      */
     private void updateExtensionFieldState() {
         boolean inherit = inheritExtensionCheck.isSelected();
-        extensionDirField.setEnabled(!inherit);
+        extensionDirArea.setEnabled(!inherit);
         extensionPickBtn.setEnabled(!inherit);
+        extensionClearBtn.setEnabled(!inherit);
 
         if (inherit) {
-            String cfgExt = Config.get().getExtensionDir();
-            extensionDirField.setText(cfgExt == null ? "" : cfgExt);
-            extensionDirField.setForeground(new Color(0x808080));
-            String hint = (cfgExt == null || cfgExt.isEmpty())
-                    ? "В настройках каталог расширения не задан — плагин не будет подключён."
-                    : "Будет использоваться общий каталог из настроек: " + cfgExt;
+            List<String> cfgDirs = Config.get().getExtensionDirs();
+            extensionDirArea.setText(joinLines(cfgDirs));
+            extensionDirArea.setForeground(new Color(0x808080));
+            String hint = (cfgDirs == null || cfgDirs.isEmpty())
+                    ? "В настройках каталоги расширений не заданы — плагины не будут подключены."
+                    : "Будут использоваться каталоги из настроек (" + cfgDirs.size() + "):";
             extensionHint.setText(hint);
         } else {
-            extensionDirField.setForeground(Color.BLACK);
-            if (extensionDirField.getText().trim().isEmpty()) {
-                extensionHint.setText("Поле пустое — расширение для этого аккаунта НЕ будет подключено.");
+            extensionDirArea.setForeground(Color.BLACK);
+            int count = parseExtensionDirs(extensionDirArea.getText()).size();
+            if (count == 0) {
+                extensionHint.setText("Список пуст — расширения для этого аккаунта НЕ будут подключены.");
             } else {
-                extensionHint.setText("Будет использоваться указанный каталог только для этого аккаунта.");
+                extensionHint.setText("Будут использоваться указанные каталоги только для этого аккаунта ("
+                        + count + ").");
             }
         }
     }
@@ -638,13 +683,13 @@ public class AccountDialog extends JDialog {
 
         // extensionDir:
         //   чекбокс включён → null (наследовать из Config);
-        //   чекбокс выключен + поле пустое → "" (без плагина);
-        //   чекбокс выключен + поле заполнено → путь.
+        //   чекбокс выключен + пусто → [] (без плагина);
+        //   чекбокс выключен + заполнено → [пути…].
         if (inheritExtensionCheck.isSelected()) {
             a.extensionDir = null;
         } else {
-            String val = extensionDirField.getText().trim();
-            a.extensionDir = val.isEmpty() ? "" : val;
+            List<String> dirs = parseExtensionDirs(extensionDirArea.getText());
+            a.extensionDir = dirs; // может быть пустой список — это ок
         }
 
         a.createdDate     = blankToNull(createdDateField.getText());
@@ -665,37 +710,53 @@ public class AccountDialog extends JDialog {
         return a;
     }
 
-    private void chooseExtensionDir() {
+    /**
+     * Добавляет выбранный каталог в КОНЕЦ списка (несколько каталогов).
+     * Если такой путь уже есть — не дублирует.
+     */
+    private void addExtensionDir() {
         JFileChooser fc = new JFileChooser();
-        fc.setDialogTitle("Выберите каталог расширения (для этого аккаунта)");
+        fc.setDialogTitle("Выберите каталог расширения (можно несколько)");
         fc.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
         fc.setAcceptAllFileFilterUsed(false);
 
-        String current = extensionDirField.getText().trim();
+        List<String> current = parseExtensionDirs(extensionDirArea.getText());
         if (!current.isEmpty()) {
-            File f = new File(current);
-            if (f.isDirectory()) fc.setCurrentDirectory(f);
+            File last = new File(current.get(current.size() - 1));
+            if (last.isDirectory()) {
+                fc.setCurrentDirectory(last);
+            } else if (last.getParentFile() != null && last.getParentFile().isDirectory()) {
+                fc.setCurrentDirectory(last.getParentFile());
+            }
         } else {
-            String cfgExt = Config.get().getExtensionDir();
-            if (cfgExt != null && !cfgExt.isEmpty()) {
-                File f = new File(cfgExt);
+            List<String> cfgDirs = Config.get().getExtensionDirs();
+            if (cfgDirs != null && !cfgDirs.isEmpty()) {
+                File f = new File(cfgDirs.get(0));
                 if (f.isDirectory()) fc.setCurrentDirectory(f);
             }
         }
 
         if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
             File sel = fc.getSelectedFile();
-            if (sel != null) {
-                extensionDirField.setText(sel.getAbsolutePath());
-                if (!new File(sel, "manifest.json").isFile()) {
-                    JOptionPane.showMessageDialog(this,
-                            "В выбранном каталоге нет manifest.json.\n" +
-                                    "Проверьте, что это корень распакованного расширения:\n" + sel,
-                            "Возможно, не тот каталог",
-                            JOptionPane.WARNING_MESSAGE);
-                }
-                updateExtensionFieldState();
+            if (sel == null) return;
+            String path = sel.getAbsolutePath();
+
+            if (!new File(sel, "manifest.json").isFile()) {
+                int r = JOptionPane.showConfirmDialog(this,
+                        "В выбранном каталоге нет manifest.json.\n" +
+                                "Проверьте, что это корень распакованного расширения:\n" + sel +
+                                "\n\nВсё равно добавить?",
+                        "Возможно, не тот каталог",
+                        JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+                if (r != JOptionPane.YES_OPTION) return;
             }
+
+            if (current.contains(path)) {
+                return; // уже есть — ничего не делаем
+            }
+            current.add(path);
+            extensionDirArea.setText(joinLines(current));
+            updateExtensionFieldState();
         }
     }
 

@@ -7,20 +7,26 @@ import ru.miacomsoft.rdp.android_server.config.Config;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
 /**
  * Ручной запуск браузеров из config.json (не блиц).
  *
- * КЛЮЧЕВОЕ ИЗМЕНЕНИЕ (автоподключение плагина):
- *   • appendExtensionArg() теперь добавляет и --load-extension, и
- *     --disable-extensions-except — как в BrowserLauncher, для консистентности;
- *   • путь берётся из -Dds.extension.dir либо config.extensionDir.
+ * ИЗМЕНЕНИЕ (поддержка нескольких расширений):
+ *   appendExtensionArg() теперь принимает СПИСОК каталогов и передаёт их
+ *   в Chrome через запятую:
+ *     --load-extension=p1,p2,...
+ *     --disable-extensions-except=p1,p2,...
  *
- * Это гарантирует, что ручной запуск (кнопки «Запустить» в UI,
- * launchNewWindow, launchBrowserAtIndex) подхватывает расширение
- * ровно так же, как и блиц-запуск через BrowserLauncher.
+ *   Источники (по приоритету):
+ *     1) Config.getExtensionDirs() (основной источник для ручного запуска);
+ *     2) -Dds.extension.dir (системное свойство, один каталог) —
+ *        применяется, только если список из Config пуст.
+ *
+ *   Несуществующие каталоги пропускаются с предупреждением в консоль —
+ *   ручной запуск не должен падать из-за одного опечатанного пути.
  */
 public final class ChromeLauncher {
 
@@ -66,14 +72,14 @@ public final class ChromeLauncher {
 
     /**
      * Запускает браузер по конкретному индексу из массива browsers в config.json.
-     * Полезно для ручного запуска без открытия всех окон сразу.
      */
     public static void launchBrowserAtIndex(int index) {
         Config cfg = Config.get();
         List<BrowserConfig> browsers = cfg.getBrowsers();
 
         if (browsers == null || index < 0 || index >= browsers.size()) {
-            System.err.println("[CHROME] Invalid browser index: " + index + " (total: " + (browsers == null ? 0 : browsers.size()) + ")");
+            System.err.println("[CHROME] Invalid browser index: " + index
+                    + " (total: " + (browsers == null ? 0 : browsers.size()) + ")");
             return;
         }
 
@@ -182,8 +188,6 @@ public final class ChromeLauncher {
 
     // ============================================================
     //  Popup-окно почты — ОБЫЧНЫЙ режим (с адресной строкой).
-    //  Расширение тоже подключаем — чтобы плагин видел эту вкладку
-    //  (на случай, если пользователь захочет там авторизоваться).
     // ============================================================
     static void launchPopupUrl(String url, OS os) {
         String exe = pickExecutable(os);
@@ -217,39 +221,68 @@ public final class ChromeLauncher {
     }
 
     // ============================================================
-    //  НОВОЕ: автоподключение пользовательского расширения
+    //  Автоподключение пользовательских расширений (поддержка списка)
     // ============================================================
     /**
-     * Возвращает каталог расширения.
-     * Приоритет: -Dds.extension.dir → config.extensionDir → "".
+     * Возвращает СПИСОК каталогов расширений.
+     *
+     * Приоритет:
+     *   1) Config.getExtensionDirs() (может содержать несколько путей);
+     *   2) -Dds.extension.dir (один каталог).
+     *
+     * Возвращает только существующие каталоги (мягкий режим для UI).
      */
-    private static String resolveExtensionDir() {
-        String ext = System.getProperty("ds.extension.dir");
-        if (ext == null || ext.isBlank()) {
-            try { ext = Config.get().getExtensionDir(); }
-            catch (Exception ignored) { ext = null; }
+    private static List<String> resolveExtensionDirs() {
+        List<String> cfgList = null;
+        try { cfgList = Config.get().getExtensionDirs(); }
+        catch (Exception ignored) {}
+
+        if (cfgList != null && !cfgList.isEmpty()) {
+            return filterExisting(cfgList);
         }
-        return ext == null ? "" : ext.trim();
+
+        String sys = System.getProperty("ds.extension.dir");
+        if (sys != null && !sys.isBlank()) {
+            return filterExisting(Collections.singletonList(sys.trim()));
+        }
+        return Collections.emptyList();
+    }
+
+    private static List<String> filterExisting(List<String> dirs) {
+        if (dirs == null || dirs.isEmpty()) return Collections.emptyList();
+        List<String> out = new ArrayList<>();
+        for (String d : dirs) {
+            if (d == null) continue;
+            String t = d.trim();
+            if (t.isEmpty()) continue;
+            File f = new File(t);
+            if (f.isDirectory()) {
+                out.add(f.getAbsolutePath());
+            } else {
+                System.err.println("[CHROME] extension dir not found (skip): " + t);
+            }
+        }
+        return out;
     }
 
     /**
-     * Добавляет в args флаги --load-extension и --disable-extensions-except.
-     * Симметрично BrowserLauncher.appendExtensionArgs().
+     * Добавляет в args флаги --load-extension и --disable-extensions-except
+     * для ВСЕХ каталогов расширений (через запятую).
+     *
+     * Имя сохранено (appendExtensionArg), чтобы не сломать существующий код;
+     * но семантика теперь — список.
      */
     static void appendExtensionArg(List<String> args) {
-        String extDir = resolveExtensionDir();
-        if (extDir.isEmpty()) return;
+        List<String> extDirs = resolveExtensionDirs();
+        if (extDirs.isEmpty()) return;
 
-        File f = new File(extDir);
-        if (!f.isDirectory()) {
-            System.err.println("[CHROME] extension dir not found: " + extDir);
-            return;
+        String joined = String.join(",", extDirs);
+        args.add("--load-extension=" + joined);
+        args.add("--disable-extensions-except=" + joined);
+        System.out.println("[CHROME]   extensions (" + extDirs.size() + "):");
+        for (String d : extDirs) {
+            System.out.println("[CHROME]     • " + d);
         }
-
-        String abs = f.getAbsolutePath();
-        args.add("--load-extension=" + abs);
-        args.add("--disable-extensions-except=" + abs);
-        System.out.println("[CHROME]   extension: " + abs);
     }
 
     static void launch(String exe, List<String> args, OS os, String label) {

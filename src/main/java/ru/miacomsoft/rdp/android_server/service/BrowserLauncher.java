@@ -10,20 +10,31 @@ import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
  * Запуск Chrome для конкретного аккаунта.
  *
+ * ИЗМЕНЕНИЕ (поддержка нескольких расширений):
+ *   extensionDir в Account/Config теперь может содержать несколько
+ *   каталогов. Все они передаются в Chrome через
+ *     --load-extension=<p1,p2,...>
+ *     --disable-extensions-except=<p1,p2,...>
+ *
+ *   Приоритет источников (как и раньше):
+ *     1) Account.extensionDir (per-account override);
+ *        - null      → наследовать из Config.getExtensionDirs();
+ *        - []        → явный отказ (без расширений);
+ *        - [a] или [a,b…] → использовать эти каталоги;
+ *     2) Config.getExtensionDirs();
+ *     3) -Dds.extension.dir (системное свойство, один каталог).
+ *
  * ВАЖНОЕ ОГРАНИЧЕНИЕ CHROME 137+:
  *   Стабильный Chrome (Stable) ПОЛНОСТЬЮ игнорирует --load-extension.
- *   Никакие обходные флаги (--disable-features и т.д.) больше не работают.
- *   Единственный вариант — использовать Chrome for Testing (CFT) или Chromium.
- *
- *   Поэтому, если задан extensionDir, но chromePath указывает на стабильный
- *   Chrome (Program Files), мы принудительно ищем CFT:
- *     • Если нашли — используем CFT.
- *     • Если НЕ нашли — выбрасываем IOException с четкой инструкцией.
+ *   Если задан хотя бы один каталог расширения, а chromePath указывает
+ *   на стабильный Chrome — мы либо переключаемся на CFT, либо бросаем
+ *   IOException с инструкцией.
  */
 public class BrowserLauncher {
 
@@ -103,17 +114,67 @@ public class BrowserLauncher {
         return Account.DEFAULT_CHROME;
     }
 
+    /**
+     * BACKWARD-COMPAT: возвращает ПЕРВЫЙ каталог расширения (или "").
+     * Для нового кода используйте {@link #resolveExtensionDirs(Account)}.
+     */
     public static String resolveExtensionDir(Account acc) {
+        List<String> list = resolveExtensionDirs(acc);
+        return list.isEmpty() ? "" : list.get(0);
+    }
+
+    /**
+     * Полный список каталогов расширений с учётом:
+     *   1) Account.extensionDir (per-account override):
+     *        null  → наследовать из Config;
+     *        []    → явный отказ (пустой список);
+     *        [a…]  → использовать (только существующие каталоги);
+     *   2) Config.getExtensionDirs() (если не задано в Account);
+     *   3) -Dds.extension.dir (системное свойство, один каталог).
+     *
+     * Возвращает только существующие каталоги. Никогда не null.
+     */
+    public static List<String> resolveExtensionDirs(Account acc) {
+        // 1) per-account override
         if (acc != null && acc.extensionDir != null) {
-            return acc.extensionDir.trim();
+            if (acc.extensionDir.isEmpty()) {
+                return Collections.emptyList(); // явный отказ
+            }
+            return filterExisting(acc.extensionDir);
         }
+
+        // 2) глобальные настройки
         try {
-            String cfg = Config.get().getExtensionDir();
-            if (cfg != null && !cfg.isBlank()) return cfg.trim();
+            List<String> cfgList = Config.get().getExtensionDirs();
+            if (cfgList != null && !cfgList.isEmpty()) {
+                return filterExisting(cfgList);
+            }
         } catch (Exception ignored) {}
+
+        // 3) системное свойство (один каталог)
         String sys = System.getProperty("ds.extension.dir");
-        if (sys != null && !sys.isBlank()) return sys.trim();
-        return "";
+        if (sys != null && !sys.isBlank()) {
+            return filterExisting(Collections.singletonList(sys.trim()));
+        }
+        return Collections.emptyList();
+    }
+
+    /** Оставляет только существующие каталоги, чистит пустые/невалидные. */
+    private static List<String> filterExisting(List<String> dirs) {
+        if (dirs == null || dirs.isEmpty()) return Collections.emptyList();
+        List<String> out = new ArrayList<>();
+        for (String d : dirs) {
+            if (d == null) continue;
+            String t = d.trim();
+            if (t.isEmpty()) continue;
+            File f = new File(t);
+            if (f.isDirectory()) {
+                out.add(f.getAbsolutePath());
+            } else {
+                System.err.println("[BrowserLauncher] extension dir not found (skip): " + t);
+            }
+        }
+        return out;
     }
 
     public static boolean isChromeForTesting(String chromePath) {
@@ -134,25 +195,28 @@ public class BrowserLauncher {
         return null;
     }
 
+    /**
+     * Добавляет в командную строку флаги --load-extension и
+     * --disable-extensions-except для ВСЕХ каталогов расширений.
+     */
     private static void appendExtensionArgs(List<String> cmd, Account acc) {
-        String extDir = resolveExtensionDir(acc);
-        if (extDir.isEmpty()) return;
+        List<String> extDirs = resolveExtensionDirs(acc);
+        if (extDirs.isEmpty()) return;
 
-        File f = new File(extDir);
-        if (!f.isDirectory()) {
-            throw new RuntimeException("[BrowserLauncher] extension dir not found: " + extDir);
+        // Chrome принимает список путей через запятую
+        String joined = String.join(",", extDirs);
+        cmd.add("--load-extension=" + joined);
+        cmd.add("--disable-extensions-except=" + joined);
+        System.out.println("[BrowserLauncher] extensions loaded (" + extDirs.size() + "):");
+        for (String d : extDirs) {
+            System.out.println("[BrowserLauncher]   • " + d);
         }
-
-        String abs = f.getAbsolutePath();
-        cmd.add("--load-extension=" + abs);
-        cmd.add("--disable-extensions-except=" + abs);
-        System.out.println("[BrowserLauncher] extension loaded: " + abs);
     }
 
     private static Process exec(Account acc, String extraArg) throws IOException {
         String chromePath = resolveChromePath(acc);
-        String extDir     = resolveExtensionDir(acc);
-        boolean extRequired = !extDir.isEmpty();
+        List<String> extDirs = resolveExtensionDirs(acc);
+        boolean extRequired = !extDirs.isEmpty();
 
         // --- КРИТИЧЕСКАЯ ПРОВЕРКА: Stable Chrome не поддерживает расширения из CLI ---
         if (extRequired && !isChromeForTesting(chromePath)) {
@@ -169,7 +233,7 @@ public class BrowserLauncher {
                                 "   https://googlechromelabs.github.io/chrome-for-testing/\n" +
                                 "2. Распакуйте в папку C:\\ChromeForTesting\\chrome-win64\\\n" +
                                 "3. В Настройках приложения укажите путь: C:\\ChromeForTesting\\chrome-win64\\chrome.exe\n\n" +
-                                "Либо снимите галочку «Использовать каталог из настроек» у аккаунта (тогда плагин не будет подключаться)."
+                                "Либо очистите список «Каталог расширений» у аккаунта (тогда плагин не будет подключаться)."
                 );
             }
         }

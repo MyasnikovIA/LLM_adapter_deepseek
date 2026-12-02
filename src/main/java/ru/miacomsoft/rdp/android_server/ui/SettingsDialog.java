@@ -7,40 +7,36 @@ import javax.swing.filechooser.FileFilter;
 import java.awt.*;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 
 /**
  * Диалог настроек приложения.
  *
- * Позволяет изменить поля config.json, которые не относятся
- * к отдельному аккаунту:
- *   • extensionDir       — каталог пользовательского расширения (unpacked),
- *                          которое подключается через --load-extension;
- *   • chromePathWindows  — путь к chrome.exe (рекомендуется Chrome for Testing);
- *   • chromePathLinux    — путь к chrome на Linux;
- *   • deepseekUrl        — URL по умолчанию;
- *   • modelName          — имя модели в Ollama / OpenAI API;
- *   • mailClientUrl      — URL почтового клиента (popup);
- *   • mailAdminUrl       — URL админки почты (popup);
- *   • hideAddressBar     — режим --app;
- *   • debug              — печать входящих JSON;
- *   • autoLaunchBrowsers — запускать браузеры из browsers[] при старте.
+ * ИЗМЕНЕНИЕ (поддержка нескольких расширений):
+ *   Поле «Каталоги расширений» теперь многострочное (textarea):
+ *   один путь = одна строка. Кнопки:
+ *     • «Добавить…» — добавить каталог в конец списка (с проверкой manifest.json);
+ *     • «Очистить»  — удалить все пути.
  *
- * После нажатия «Сохранить»:
- *   1) значения записываются в Config (in-memory);
- *   2) Config.save() пишет их в тот же config.json, из которого
- *      загружались настройки.
+ *   Сохраняется через Config.setExtensionDirs(List<String>).
+ *   При сохранении каждый путь проверяется на существование (все должны
+ *   быть валидными каталогами, иначе — ошибка).
  *
- * Изменения, требующие перезапуска (chromePath, extensionDir),
- * вступают в силу при СЛЕДУЮЩЕМ запуске браузера — это нормально,
- * потому что флаги --load-extension передаются при каждом spawn
- * процесса Chrome.
+ *   Обратная совместимость: старые config.json с одиночной строкой
+ *   "extensionDir": "C:/ext" читаются корректно (Config превращает в [C:/ext]).
  */
 public class SettingsDialog extends JDialog {
 
     private final Config cfg;
 
     // поля
-    private JTextField extensionDirField;
+    private JTextArea  extensionDirsArea;
+    private JButton    extensionAddBtn;
+    private JButton    extensionClearBtn;
     private JTextField chromePathWindowsField;
     private JTextField chromePathLinuxField;
     private JTextField deepseekUrlField;
@@ -63,7 +59,7 @@ public class SettingsDialog extends JDialog {
         fillFromConfig();
 
         pack();
-        setSize(820, 520);
+        setSize(860, 620);
         setLocationRelativeTo(owner);
     }
 
@@ -73,7 +69,21 @@ public class SettingsDialog extends JDialog {
     //  UI
     // ============================================================
     private void buildUi() {
-        extensionDirField      = new JTextField(40);
+        extensionDirsArea      = new JTextArea(4, 40);
+        extensionDirsArea.setLineWrap(false);
+        extensionDirsArea.setWrapStyleWord(false);
+        extensionDirsArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+
+        extensionAddBtn = new JButton("Добавить…");
+        extensionAddBtn.setMargin(new Insets(2, 8, 2, 8));
+        extensionAddBtn.setToolTipText("Добавить каталог расширения в список");
+        extensionAddBtn.addActionListener(e -> addExtensionDir());
+
+        extensionClearBtn = new JButton("Очистить");
+        extensionClearBtn.setMargin(new Insets(2, 8, 2, 8));
+        extensionClearBtn.setToolTipText("Удалить все пути из списка");
+        extensionClearBtn.addActionListener(e -> extensionDirsArea.setText(""));
+
         chromePathWindowsField = new JTextField(40);
         chromePathLinuxField   = new JTextField(40);
         deepseekUrlField       = new JTextField(40);
@@ -97,10 +107,8 @@ public class SettingsDialog extends JDialog {
 
         int row = 0;
 
-        // --- Расширение ---
-        addRowWithDirPicker(form, g, row++, "Каталог расширения:",
-                extensionDirField,
-                "Каталог распакованного Chrome-расширения (manifest.json)");
+        // --- Расширения ---
+        addExtensionRow(form, g, row++);
 
         // --- Chrome ---
         addRowWithFilePicker(form, g, row++, "chrome.exe (Windows):",
@@ -162,19 +170,26 @@ public class SettingsDialog extends JDialog {
         p.add(field, g);
     }
 
-    /** Строка с полем + кнопка «Выбрать каталог…». */
-    private void addRowWithDirPicker(JPanel p, GridBagConstraints g, int row,
-                                     String label, JTextField field, String tooltip) {
+    /** Строка «Каталоги расширений»: textarea + кнопки Добавить/Очистить. */
+    private void addExtensionRow(JPanel p, GridBagConstraints g, int row) {
         g.gridx = 0; g.gridy = row; g.weightx = 0;
-        p.add(new JLabel(label), g);
+        p.add(new JLabel("Каталоги расширений:"), g);
 
         JPanel wrap = new JPanel(new BorderLayout(4, 0));
-        wrap.add(field, BorderLayout.CENTER);
-        JButton pick = new JButton("Выбрать…");
-        pick.setMargin(new Insets(2, 8, 2, 8));
-        if (tooltip != null) pick.setToolTipText(tooltip);
-        pick.addActionListener(e -> chooseDirectory(field));
-        wrap.add(pick, BorderLayout.EAST);
+
+        JScrollPane areaScroll = new JScrollPane(extensionDirsArea);
+        areaScroll.setPreferredSize(new Dimension(420, 100));
+        areaScroll.setToolTipText(
+                "Каталоги распакованных Chrome-расширений (manifest.json).\n" +
+                        "Один путь = одна строка.\n" +
+                        "Все каталоги будут переданы в Chrome через\n" +
+                        "--load-extension=<p1,p2,…> и --disable-extensions-except=<p1,p2,…>");
+        wrap.add(areaScroll, BorderLayout.CENTER);
+
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
+        actions.add(extensionAddBtn);
+        actions.add(extensionClearBtn);
+        wrap.add(actions, BorderLayout.EAST);
 
         g.gridx = 1; g.gridy = row; g.weightx = 1;
         p.add(wrap, g);
@@ -202,7 +217,9 @@ public class SettingsDialog extends JDialog {
     //  Заполнение из Config
     // ============================================================
     private void fillFromConfig() {
-        extensionDirField.setText(nz(cfg.getExtensionDir()));
+        List<String> extDirs = cfg.getExtensionDirs();
+        extensionDirsArea.setText(joinLines(extDirs));
+
         chromePathWindowsField.setText(nz(cfg.getChromePathWindows()));
         chromePathLinuxField.setText(nz(cfg.getChromePathLinux()));
         deepseekUrlField.setText(nz(cfg.getDeepseekUrl()));
@@ -225,35 +242,73 @@ public class SettingsDialog extends JDialog {
 
     private static String nz(String s) { return s == null ? "" : s; }
 
+    private static String joinLines(List<String> dirs) {
+        if (dirs == null || dirs.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String d : dirs) {
+            if (d == null) continue;
+            String t = d.trim();
+            if (t.isEmpty()) continue;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(t);
+        }
+        return sb.toString();
+    }
+
+    private static List<String> parseLines(String text) {
+        if (text == null || text.isBlank()) return Collections.emptyList();
+        Set<String> set = new LinkedHashSet<>();
+        for (String line : text.split("\\R")) {
+            String t = line.trim();
+            if (!t.isEmpty()) set.add(t);
+        }
+        return new ArrayList<>(set);
+    }
+
     // ============================================================
     //  Диалоги выбора пути
     // ============================================================
-    private void chooseDirectory(JTextField target) {
+    /**
+     * Добавляет каталог расширения в конец списка.
+     * Проверяет: каталог существует, в нём есть manifest.json (с подтверждением),
+     * и путь ещё не добавлен.
+     */
+    private void addExtensionDir() {
         JFileChooser fc = new JFileChooser();
         fc.setDialogTitle("Выберите каталог расширения");
         fc.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
         fc.setAcceptAllFileFilterUsed(false);
 
-        String current = target.getText().trim();
+        List<String> current = parseLines(extensionDirsArea.getText());
         if (!current.isEmpty()) {
-            File f = new File(current);
-            if (f.isDirectory()) fc.setCurrentDirectory(f);
-        }
-
-        if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
-            File sel = fc.getSelectedFile();
-            if (sel != null) {
-                target.setText(sel.getAbsolutePath());
-                // Подсказка: если внутри нет manifest.json — предупредим
-                if (!new File(sel, "manifest.json").isFile()) {
-                    JOptionPane.showMessageDialog(this,
-                            "В выбранном каталоге нет manifest.json.\n" +
-                                    "Проверьте, что это корень распакованного расширения:\n" + sel,
-                            "Возможно, не тот каталог",
-                            JOptionPane.WARNING_MESSAGE);
-                }
+            File last = new File(current.get(current.size() - 1));
+            if (last.isDirectory()) {
+                fc.setCurrentDirectory(last);
+            } else if (last.getParentFile() != null && last.getParentFile().isDirectory()) {
+                fc.setCurrentDirectory(last.getParentFile());
             }
         }
+
+        if (fc.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return;
+
+        File sel = fc.getSelectedFile();
+        if (sel == null) return;
+
+        String path = sel.getAbsolutePath();
+
+        if (!new File(sel, "manifest.json").isFile()) {
+            int r = JOptionPane.showConfirmDialog(this,
+                    "В выбранном каталоге нет manifest.json.\n" +
+                            "Проверьте, что это корень распакованного расширения:\n" + sel +
+                            "\n\nВсё равно добавить?",
+                    "Возможно, не тот каталог",
+                    JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+            if (r != JOptionPane.YES_OPTION) return;
+        }
+
+        if (current.contains(path)) return; // уже есть
+        current.add(path);
+        extensionDirsArea.setText(joinLines(current));
     }
 
     private void chooseChromeExecutable(JTextField target) {
@@ -291,15 +346,18 @@ public class SettingsDialog extends JDialog {
     //  Сохранение
     // ============================================================
     private void onSave() {
-        // --- валидация путей (если заданы) ---
-        String ext = extensionDirField.getText().trim();
-        if (!ext.isEmpty() && !new File(ext).isDirectory()) {
-            JOptionPane.showMessageDialog(this,
-                    "Каталог расширения не найден:\n" + ext,
-                    "Ошибка", JOptionPane.ERROR_MESSAGE);
-            return;
+        // --- валидация каталогов расширений (каждый должен существовать) ---
+        List<String> extDirs = parseLines(extensionDirsArea.getText());
+        for (String d : extDirs) {
+            if (!new File(d).isDirectory()) {
+                JOptionPane.showMessageDialog(this,
+                        "Каталог расширения не найден:\n" + d,
+                        "Ошибка", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
         }
 
+        // --- валидация chrome ---
         String win = chromePathWindowsField.getText().trim();
         if (!win.isEmpty() && !new File(win).isFile()) {
             JOptionPane.showMessageDialog(this,
@@ -317,7 +375,7 @@ public class SettingsDialog extends JDialog {
         }
 
         // --- применяем к Config ---
-        cfg.setExtensionDir(ext);
+        cfg.setExtensionDirs(extDirs);
         cfg.setChromePathWindows(win);
         cfg.setChromePathLinux(linux);
         cfg.setDeepseekUrl(deepseekUrlField.getText());
@@ -339,11 +397,13 @@ public class SettingsDialog extends JDialog {
         }
 
         // --- предупреждение про стабильный Chrome ---
-        if (!ext.isEmpty() && win.toLowerCase().contains("program files")
+        boolean winLooksStable = !win.isEmpty()
+                && win.toLowerCase().contains("program files")
                 && !win.toLowerCase().contains("chrome for testing")
-                && !win.toLowerCase().contains("chrome-win64")) {
+                && !win.toLowerCase().contains("chrome-win64");
+        if (!extDirs.isEmpty() && winLooksStable) {
             JOptionPane.showMessageDialog(this,
-                    "Расширение задано, но chrome.exe похож на стабильный Chrome.\n" +
+                    "Расширения заданы, но chrome.exe похож на стабильный Chrome.\n" +
                             "Начиная с версии 137 стабильный Chrome ИГНОРИРУЕТ --load-extension.\n" +
                             "Рекомендуется указать chrome.exe из Chrome for Testing:\n" +
                             "  C:\\ChromeForTesting\\chrome-win64\\chrome.exe",

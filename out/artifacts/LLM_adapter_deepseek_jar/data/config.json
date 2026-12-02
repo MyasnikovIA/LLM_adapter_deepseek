@@ -8,7 +8,10 @@
   "modelName": "DeepSeekCloud",
   "maxFileBytes": 20971520,
   "port": 11434,
-  "extensionDir": "C:\\JavaProject\\LLM_adapter_deepseek\\PlaginChrome",
+  "extensionDir": [
+    "C:\\JavaProject\\LLM_adapter_deepseek\\PlaginChrome",
+    "C:\\JavaProject\\LLM_adapter_deepseek_git\\PlaginTTS"
+  ],
   "maxTotalBytes": 52428800,
   "hideAddressBar": true,
   "mailAdminUrl": "https://mail.smwrap.ru/admin",
